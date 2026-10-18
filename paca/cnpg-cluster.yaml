@@ -1,0 +1,22 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: paca-postgres
+  namespace: paca
+  labels:
+    app.kubernetes.io/part-of: paca
+spec:
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:18
+  storage:
+    size: 10Gi
+    storageClass: local-path
+  bootstrap:
+    initdb:
+      database: paca
+      owner: paca
+      secret:
+        name: paca-db-user
+  enableSuperuserAccess: false
+  enablePDB: true
+  primaryUpdateStrategy: unsupervised

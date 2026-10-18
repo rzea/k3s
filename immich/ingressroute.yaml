@@ -1,0 +1,68 @@
+apiVersion: traefik.io/v1alpha1
+kind: TLSOption
+metadata:
+  name: cloudflare-aop
+  namespace: immich
+  labels:
+    app.kubernetes.io/part-of: immich
+spec:
+  clientAuth:
+    clientAuthType: RequireAndVerifyClientCert
+    secretNames:
+      - cloudflare-aop-ca
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: immich
+  namespace: immich
+  labels:
+    app.kubernetes.io/part-of: immich
+spec:
+  entryPoints:
+    - websecure
+  routes:
+    - kind: Rule
+      match: Host(`immich.r2z2.cc`)
+      services:
+        - name: immich-server
+          port: 2283
+  tls:
+    secretName: immich-tls
+    options:
+      name: cloudflare-aop
+      namespace: immich
+
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: immich-lan-only
+  namespace: immich
+  labels:
+    app.kubernetes.io/part-of: immich
+spec:
+  ipAllowList:
+    sourceRange:
+      - 2401:d002:708:7301::/64
+      - 2401:d002:708:7300::/64
+
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: immich-lan
+  namespace: immich
+  labels:
+    app.kubernetes.io/part-of: immich
+spec:
+  entryPoints:
+    - web
+  routes:
+    - kind: Rule
+      match: Host(`immich.home.arpa`)
+      middlewares:
+        - name: immich-lan-only
+      services:
+        - name: immich-server
+          port: 2283

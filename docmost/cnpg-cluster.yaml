@@ -1,0 +1,22 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: docmost-postgres
+  namespace: docmost
+  labels:
+    app.kubernetes.io/part-of: docmost
+spec:
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:18
+  storage:
+    size: 10Gi
+    storageClass: local-path
+  bootstrap:
+    initdb:
+      database: docmost
+      owner: docmost
+      secret:
+        name: docmost-db-user
+  enableSuperuserAccess: false
+  enablePDB: true
+  primaryUpdateStrategy: unsupervised

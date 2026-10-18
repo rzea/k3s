@@ -1,0 +1,35 @@
+write-kubeconfig-mode: "0640"
+write-kubeconfig-group: "adm"
+
+# Nice human-readable node name
+node-name: dmz-k3s-1
+
+# Dual-stack node addressing: the existing SLAAC GUA first (primary node IP,
+# as today) + LAN IPv4. User decision 2026-10-18: keep SLAAC, do not pin ::10
+# (it is not configured on the NIC).
+node-ip: "2401:d002:708:7301:8647:9ff:fe59:3082,192.168.40.20"
+node-external-ip:
+  # Unchanged: the public IPv6 GUA (v4 is LAN-only, never external).
+  - "2401:d002:708:7301:8647:9ff:fe59:3082"
+
+# Dual-stack cluster networking: existing ULA IPv6 CIDRs stay the PRIMARY
+# family (unchanged behavior), k3s-default IPv4 added second (user decision
+# 2026-10-18). v6-first is REQUIRED, not cosmetic: k3s validates that the
+# primary service-CIDR family matches the API server's public address family
+# (node-external-ip = the v6 GUA); v4-first fails with "service IP family
+# ... must match public address family ...".
+cluster-cidr: "fd42:42:42::/56,10.42.0.0/16"
+service-cidr: "fd42:43:43::/112,10.43.0.0/16"
+
+# Flannel networking
+flannel-backend: "vxlan"
+flannel-ipv6-masq: true   # NAT66 for ULA pod egress; flannel masqs IPv4 pods automatically
+flannel-iface: "enp1s0"
+
+# MetalLB instead of the built-in service LB
+disable:
+  - servicelb
+
+# Unchanged: API server SAN for the LB-side address.
+tls-san:
+  - "2401:d002:708:7301::10"

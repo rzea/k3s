@@ -1,0 +1,1655 @@
+# Rendered from the official Paca Helm chart (oci://ghcr.io/paca-ai/charts/paca
+# version 0.19.0) with values.yaml — DO NOT EDIT BY HAND.
+# Regenerate with the exact commands in README.md.
+---
+# Source: paca/templates/agent-runner/sandbox-namespace.yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: paca-sandbox
+  labels:
+    helm.sh/chart: paca-0.19.0
+    app.kubernetes.io/name: paca
+    app.kubernetes.io/instance: paca
+    app.kubernetes.io/version: "0.19.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/component: agent-runner
+
+---
+# Source: paca/charts/nfsProvisioner/templates/serviceaccount.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  namespace: paca
+  labels:
+    app: nfsProvisioner
+    chart: nfsProvisioner-1.8.0
+    heritage: Helm
+    release: paca
+  name: paca-nfs-provisioner
+
+---
+# Source: paca/charts/rustfs/templates/serviceaccount.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: paca-rustfs
+  namespace: paca
+  labels:
+    helm.sh/chart: rustfs-1.0.0-rc.6
+    app.kubernetes.io/name: rustfs
+    app.kubernetes.io/instance: paca
+    app.kubernetes.io/version: "1.0.0-rc.6"
+    app.kubernetes.io/managed-by: Helm
+automountServiceAccountToken: true
+
+---
+# Source: paca/templates/agent-runner/serviceaccount.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: paca-agent-runner
+  namespace: paca
+  labels:
+    helm.sh/chart: paca-0.19.0
+    app.kubernetes.io/name: paca
+    app.kubernetes.io/instance: paca
+    app.kubernetes.io/version: "0.19.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/component: agent-runner
+
+---
+# Source: paca/charts/rustfs/templates/configmap.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: paca-rustfs-config
+  namespace: paca
+  labels:
+    {}
+data:
+  RUSTFS_ADDRESS: ":9000"
+  RUSTFS_CONSOLE_ADDRESS: ":9001"
+  RUSTFS_CONSOLE_ENABLE: "true"
+  RUSTFS_OBS_LOG_DIRECTORY: ""
+  RUSTFS_OBS_LOGGER_LEVEL: "info"
+  RUSTFS_OBS_ENVIRONMENT: "production"
+  RUSTFS_REGION: "us-east-1"
+  RUSTFS_VOLUMES: "/data"
+
+---
+# Source: paca/templates/gateway/configmap.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: paca-gateway
+  namespace: paca
+  labels:
+    helm.sh/chart: paca-0.19.0
+    app.kubernetes.io/name: paca
+    app.kubernetes.io/instance: paca
+    app.kubernetes.io/version: "0.19.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/component: gateway
+data:
+  Caddyfile: |-
+    # =============================================================================
+    # Gateway Caddy configuration
+    # =============================================================================
+    #
+    # This is a copy of deploy/caddy/Caddyfile, kept in sync by hand — the
+    # Kubernetes gateway Deployment loads this copy into a ConfigMap since Helm
+    # can only package files that live inside the chart directory (this one
+    # can't reference the other by path). Update both together.
+    #
+    # Single public entrypoint for the Paca stack:
+    #
+    #   /api/*          →  REST API service       (forwarded as-is, /api kept)
+    #   /ws/*           →  Realtime service        (Socket.IO, /ws stripped)
+    #   /agent-bridge/ws → agent-runner's local ACP bridge WebSocket (forwarded as-is)
+    #   /environments/*/terminal/ws → agent-runner's static-environment browser terminal WebSocket
+    #   /storage/*      →  RustFS                  (/storage stripped)
+    #   /plugins/*      →  Plugin frontend assets  (static files)
+    #   /plugins-mcp/*  →  Plugin MCP bundles      (static files)
+    #   /plugins-skills/* → Plugin Agent Skills bundles (static files)
+    #   /*              →  Web application         (SPA with client-side routing)
+    #
+    # This file is mounted at /etc/caddy/Caddyfile inside the gateway container.
+    #
+    # SITE_ADDRESS controls automatic HTTPS
+    # ---------------------------------------
+    #   - A bare port (the default, ":80") serves plain HTTP with no TLS at all.
+    #     Caddy can't safely provision a certificate for an unbounded catch-all
+    #     address, so use this only when something else terminates TLS in front
+    #     of this gateway.
+    #   - Any concrete address — a domain name, an IP address, "localhost", a
+    #     "*.localhost" name, etc. — gets HTTPS automatically:
+    #       • A real domain name with DNS already pointed here (e.g.
+    #         "paca.example.com") gets a trusted Let's Encrypt certificate,
+    #         renewed automatically. Ports 80 and 443 must both be reachable
+    #         from the internet for the ACME challenge to succeed.
+    #       • Anything else (an IP address, "localhost", "*.localhost", ...)
+    #         gets a certificate from Caddy's own local certificate authority
+    #         instead. Traffic is still encrypted, but browsers will show a
+    #         trust warning since that CA isn't publicly trusted.
+    #     Either way, certificates persist in the caddy_data volume so they
+    #     survive container restarts/recreations.
+    #   install.sh enables HTTPS by default and prompts for this address.
+    #
+    # Upstream hostnames (*_UPSTREAM) default to Docker Compose's own service
+    # names ("api", "web", "realtime", "agent-runner", "rustfs") but can be
+    # overridden by env var — deploy/helm/paca sets these to the real
+    # Kubernetes Service names (which carry a release-name prefix Compose's
+    # bare names don't need), so this one file routes correctly under either
+    # deployment without templating its own content.
+    #
+    # A running static environment's own SSH/port-forward access does not
+    # route through this gateway at all — each environment container
+    # publishes its own port directly (a native Docker -p binding, or a
+    # Kubernetes NodePort Service entry — see
+    # docs/ai-agent/environment-management.md's "Port Forwarding" section),
+    # so there is no Caddy Admin API or wildcard site block here to keep in
+    # sync the way an earlier version of this feature had.
+    # =============================================================================
+    
+    (mcp_skills_routes) {
+    	# -- MCP plugin bundles -------------------------------------------------------
+    	#
+    	# Self-contained ESM bundles loaded at runtime by the MCP server. Kept on a
+    	# separate path from frontend assets so WASM/CSS concerns from the
+    	# /plugins/* block don't bleed into MCP serving.
+    	#
+    	# Set remoteEntryUrl in each plugin's plugin.json mcp section to an
+    	# absolute URL, for example:
+    	#   ${PUBLIC_URL}/plugins-mcp/<plugin-id>/mcp.js
+    	handle_path /plugins-mcp/* {
+    		root * /var/www/plugins-mcp
+    		header Cache-Control "public, max-age=900, immutable"
+    		file_server
+    	}
+    
+    	# -- Plugin Agent Skills bundles ----------------------------------------------
+    	#
+    	# SKILL.md directories for plugin-contributed Agent Skills, served here
+    	# for plugins to reference via their manifest's skills.baseUrl. Not
+    	# currently loaded into any conversation by services/agent-runner (see
+    	# docs/plugins/skills-plugin-system.md's gap notice). Kept on a separate
+    	# path from frontend/MCP assets for the same reason as the MCP block
+    	# above.
+    	#
+    	# Set baseUrl in each plugin's plugin.json skills section to an absolute
+    	# URL, for example:
+    	#   ${PUBLIC_URL}/plugins-skills/<plugin-id>
+    	handle_path /plugins-skills/* {
+    		root * /var/www/plugins-skills
+    		header Cache-Control "public, max-age=900, immutable"
+    		file_server
+    	}
+    }
+    
+    {$SITE_ADDRESS::80} {
+    	encode gzip
+    
+    	log {
+    		output stdout
+    	}
+    
+    	header {
+    		X-Frame-Options "DENY"
+    		X-Content-Type-Options "nosniff"
+    		Referrer-Policy "strict-origin-when-cross-origin"
+    		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+    		X-XSS-Protection "0"
+    		-Server
+    	}
+    
+    	# Reject oversized request bodies at the gateway before they reach
+    	# upstreams. Object storage uploads (handled below) are exempt.
+    	@notStorage not path /storage/*
+    	request_body @notStorage {
+    		max_size 10MB
+    	}
+    
+    	# -- Object storage (RustFS) ------------------------------------------------
+    	#
+    	# The Host header is rewritten to the internal storage address so that AWS
+    	# Signature V4 validation succeeds: the object store re-derives the HMAC
+    	# using the Host it receives, which must match the host that was used when
+    	# the presigned URL was generated (rustfs:9000).
+    	#
+    	# The API rewrites presigned URL hosts from "rustfs:9000" to
+    	# STORAGE_PUBLIC_URL (e.g. "http://localhost/storage") before returning
+    	# them to clients, so browsers always receive routable URLs.
+    	handle_path /storage/* {
+    		reverse_proxy {$STORAGE_UPSTREAM:rustfs:9000} {
+    			header_up Host {$STORAGE_UPSTREAM:rustfs:9000}
+    		}
+    	}
+    
+    	# -- Realtime service (Socket.IO) ------------------------------------------
+    	#
+    	# WebSocket upgrade requests are detected and proxied automatically.
+    	#
+    	# Client-side connection:
+    	#   io("http://localhost", { path: "/ws/socket.io", withCredentials: true })
+    	handle_path /ws/* {
+    		reverse_proxy {$REALTIME_UPSTREAM:realtime:3001}
+    	}
+    
+    	# -- Local plugin frontend assets -------------------------------------------
+    	#
+    	# Serves statically-built micro-frontend bundles for locally installed
+    	# plugins. Only plugins/local/frontend is mounted here (plugins/local/backend
+    	# is mounted exclusively to the API container), so WASM binaries and SQL
+    	# migrations are never reachable over HTTP.
+    	#
+    	# Set remoteEntryUrl in each plugin's plugin.json to:
+    	#   /plugins/<plugin-id>/assets/remoteEntry.js
+    	handle_path /plugins/* {
+    		root * /var/www/plugins
+    
+    		@wasm path *.wasm
+    		header @wasm Content-Type "application/wasm"
+    
+    		# Fingerprinted assets can be cached immutably for a long time.
+    		header Cache-Control "public, max-age=900, immutable"
+    		file_server
+    	}
+    
+    	# -- MCP plugin bundles + Plugin Agent Skills bundles -------------------------
+    	#
+    	# See the `mcp_skills_routes` snippet above. Also served on the internal
+    	# :8080 block below, which the MCP server / agent-runner use instead of
+    	# this public port for their own fetches — see that block for why.
+    	import mcp_skills_routes
+    
+    	# -- API routes ---------------------------------------------------------------
+    	#
+    	# Forwards the /api prefix as-is to the upstream:
+    	#   /api/v1/users  →  /api/v1/users
+    	#   /api/healthz   →  /api/healthz
+    	handle /api/* {
+    		reverse_proxy {$API_UPSTREAM:api:8080}
+    	}
+    
+    	# -- Agent Runner local ACP bridge ---------------------------------------------
+    	#
+    	# The only part of agent-runner exposed publicly: the WebSocket a user's
+    	# local `paca-acp-bridge` daemon connects to (see
+    	# internal/acpbridge/server.go's handleWS — the Go replacement for the
+    	# old services/ai-agent's routes/bridge.py). WebSocket upgrades are
+    	# proxied automatically, same as the realtime service above.
+    	#
+    	# Scoped to exactly /agent-bridge/ws — the sibling /agent-bridge/status/*
+    	# and /agent-bridge/disconnect/* routes are internal-only (called by
+    	# services/api over the docker-internal network) and must not be
+    	# reachable from here.
+    	handle /agent-bridge/ws {
+    		reverse_proxy {$AGENT_RUNNER_UPSTREAM:agent-runner:8080}
+    	}
+    
+    	# -- Static environment browser terminal ---------------------------------------
+    	#
+    	# The WebSocket a browser's xterm.js terminal component connects to for a
+    	# running static environment's shell — see
+    	# internal/acpbridge/terminal.go's handleTerminalWS (agent-runner's Go
+    	# replacement for the old services/ai-agent, sibling to the
+    	# /agent-bridge/ws block above). Reached directly by the browser, not
+    	# server-to-server, so unlike /agent-bridge/status/* and
+    	# /agent-bridge/disconnect/* it's intentionally public here — auth is a
+    	# short-lived HMAC-signed `ticket` query param instead of the internal
+    	# X-Internal-Token header, verified by agent-runner itself. WebSocket
+    	# upgrades are proxied automatically, same as /agent-bridge/ws above.
+    	handle /environments/*/terminal/ws {
+    		reverse_proxy {$AGENT_RUNNER_UPSTREAM:agent-runner:8080}
+    	}
+    
+    	# -- Static environment live usage stream --------------------------------------
+    	#
+    	# The WebSocket the environment detail page's Overview tab connects to
+    	# for live CPU/memory/disk usage — see internal/acpbridge/stats.go's
+    	# handleEnvironmentStatsWS, sibling to the terminal block just above and
+    	# authenticated the exact same way (a short-lived HMAC-signed `ticket`
+    	# query param, not X-Internal-Token — a browser tab can't hold that
+    	# secret). Server push on its own ticker, not polled by the browser —
+    	# see stats.go's own doc comment for why this replaced a REST endpoint
+    	# entirely rather than sitting alongside one.
+    	handle /environments/*/stats/ws {
+    		reverse_proxy {$AGENT_RUNNER_UPSTREAM:agent-runner:8080}
+    	}
+    
+    	# -- Web application (SPA) -----------------------------------------------------
+    	#
+    	# WebSocket upgrades are detected and proxied automatically, so Vite HMR
+    	# and any future realtime traffic through this path work unmodified.
+    	handle {
+    		reverse_proxy {$WEB_UPSTREAM:web:3000}
+    	}
+    }
+    
+    # -- Internal MCP/Skills bundle port ------------------------------------------
+    #
+    # The MCP server and agent-runner fetch plugin MCP/skills bundles via
+    # GATEWAY_BASE_URL over plain http:// on the docker-internal network.
+    # services/agent-runner reads PACA_GATEWAY_URL directly (see
+    # internal/executor/executor.go's Options.PacaGatewayURL) and forwards it to
+    # the spawned MCP subprocess the same way services/ai-agent's
+    # src/agent/builder.py used to, which apps/mcp/src/plugin-loader.ts
+    # then uses to resolve plugin bundle URLs. When SITE_ADDRESS above is a real
+    # domain, Caddy enables automatic HTTPS for it,
+    # which installs a catch-all HTTP→HTTPS redirect on port 80 for *any* Host
+    # header — including these internal requests. Caddy has no certificate for
+    # the "gateway" hostname, so the followed redirect's TLS handshake fails.
+    #
+    # A bare port never gets automatic HTTPS (see the SITE_ADDRESS comment at the
+    # top of this file), so this dedicated internal port sidesteps the redirect
+    # entirely. It is not published to the host in docker-compose — only reachable
+    # from other containers on the compose network. GATEWAY_BASE_URL must point
+    # here (http://gateway:8080), not at the public port.
+    :8080 {
+    	import mcp_skills_routes
+    }
+    
+
+---
+# Source: paca/charts/nfsProvisioner/templates/storageclass.yaml
+kind: StorageClass
+apiVersion: storage.k8s.io/v1
+metadata:
+  name: nfs
+  labels:
+    app: nfsProvisioner
+    chart: nfsProvisioner-1.8.0
+    heritage: Helm
+    release: paca
+provisioner: cluster.local/paca-nfs-provisioner
+reclaimPolicy: Delete
+allowVolumeExpansion: true
+mountOptions:
+  - vers=3
+  - retrans=2
+  - timeo=30
+
+---
+# Source: paca/charts/rustfs/templates/pvc.yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  annotations:
+    helm.sh/resource-policy: keep
+  name: paca-rustfs-data
+  namespace: paca
+  labels:
+    {}
+spec:
+  accessModes: [ ReadWriteOnce ]
+  resources:
+    requests:
+      storage: 20Gi
+
+---
+# Source: paca/templates/api/pvc.yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: paca-plugins
+  namespace: paca
+  labels:
+    helm.sh/chart: paca-0.19.0
+    app.kubernetes.io/name: paca
+    app.kubernetes.io/instance: paca
+    app.kubernetes.io/version: "0.19.0"
+    app.kubernetes.io/managed-by: Helm
+spec:
+  accessModes: ["ReadWriteMany"]
+  storageClassName: "nfs"
+  resources:
+    requests:
+      storage: 5Gi
+
+---
+# Source: paca/charts/nfsProvisioner/templates/clusterrole.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: paca-nfs-provisioner
+  labels:
+    app: nfsProvisioner
+    chart: nfsProvisioner-1.8.0
+    heritage: Helm
+    release: paca
+rules:
+  - apiGroups: [""]
+    resources: ["persistentvolumes"]
+    verbs: ["get", "list", "watch", "create", "delete"]
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["get", "list", "watch", "update"]
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["storageclasses"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["list", "watch", "create", "update", "patch"]
+  - apiGroups: [""]
+    resources: ["services", "endpoints"]
+    verbs: ["get"]
+  - apiGroups: ["extensions"]
+    resources: ["podsecuritypolicies"]
+    resourceNames: ["nfs-provisioner"]
+    verbs: ["use"]
+  - apiGroups: [""]
+    resources: ["endpoints"]
+    verbs: ["get", "list", "watch", "create", "delete", "update", "patch"]
+  - apiGroups: ["security.openshift.io"]
+    resources: ["securitycontextconstraints"]
+    resourceNames: ["privileged"]
+    verbs: ["use"]
+
+---
+# Source: paca/charts/nfsProvisioner/templates/rolebinding.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  labels:
+    app: nfsProvisioner
+    chart: nfsProvisioner-1.8.0
+    heritage: Helm
+    release: paca
+  name: paca-nfs-provisioner
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: paca-nfs-provisioner
+subjects:
+  - kind: ServiceAccount
+    name: paca-nfs-provisioner
+    namespace: paca
+
+---
+# Source: paca/templates/agent-runner/role.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: paca-agent-runner-sandbox
+  namespace: paca-sandbox
+  labels:
+    helm.sh/chart: paca-0.19.0
+    app.kubernetes.io/name: paca
+    app.kubernetes.io/instance: paca
+    app.kubernetes.io/version: "0.19.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/component: agent-runner
+rules:
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create", "get", "list", "watch", "delete"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["create", "get", "list", "watch", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["create", "get", "list", "watch", "delete"]
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["create", "get", "list", "watch", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["create"]
+
+---
+# Source: paca/templates/agent-runner/rolebinding.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: paca-agent-runner-sandbox
+  namespace: paca-sandbox
+  labels:
+    helm.sh/chart: paca-0.19.0
+    app.kubernetes.io/name: paca
+    app.kubernetes.io/instance: paca
+    app.kubernetes.io/version: "0.19.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/component: agent-runner
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: paca-agent-runner-sandbox
+subjects:
+  - kind: ServiceAccount
+    name: paca-agent-runner
+    namespace: paca
+
+---
+# Source: paca/charts/nfsProvisioner/templates/service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  namespace: paca
+  name: paca-nfs-provisioner
+  labels:
+    app: nfsProvisioner
+    chart: nfsProvisioner-1.8.0
+    heritage: Helm
+    release: paca
+spec:
+  type: ClusterIP
+  ports:
+    - port: 2049
+      targetPort: nfs
+      protocol: TCP
+      name: nfs
+    - port: 2049
+      targetPort: nfs-udp
+      protocol: UDP
+      name: nfs-udp
+    - port: 32803
+      targetPort: nlockmgr
+      protocol: TCP
+      name: nlockmgr
+    - port: 32803
+      targetPort: nlockmgr-udp
+      protocol: UDP
+      name: nlockmgr-udp
+    - port: 20048
+      targetPort: mountd
+      protocol: TCP
+      name: mountd
+    - port: 20048
+      targetPort: mountd-udp
+      protocol: UDP
+      name: mountd-udp
+    - port: 875
+      targetPort: rquotad
+      protocol: TCP
+      name: rquotad
+    - port: 875
+      targetPort: rquotad-udp
+      protocol: UDP
+      name: rquotad-udp
+    - port: 111
+      targetPort: rpcbind
+      protocol: TCP
+      name: rpcbind
+    - port: 111
+      targetPort: rpcbind-udp
+      protocol: UDP
+      name: rpcbind-udp
+    - port: 662
+      targetPort: statd
+      protocol: TCP
+      name: statd
+    - port: 662
+      targetPort: statd-udp
+      protocol: UDP
+      name: statd-udp
+  selector:
+    app: nfsProvisioner
+    release: paca
+
+---
+# Source: paca/charts/rustfs/templates/service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: paca-rustfs-svc
+  namespace: paca
+  labels:
+    helm.sh/chart: rustfs-1.0.0-rc.6
+    app.kubernetes.io/name: rustfs
+    app.kubernetes.io/instance: paca
+    app.kubernetes.io/version: "1.0.0-rc.6"
+    app.kubernetes.io/managed-by: Helm
+spec:
+  type: ClusterIP
+  ports:
+    - name: endpoint
+      port: 9000
+      targetPort: 9000
+    - name: console
+      port: 9001
+      targetPort: 9001
+  selector:
+    app.kubernetes.io/name: rustfs
+    app.kubernetes.io/instance: paca
+
+---
+# Source: paca/templates/agent-runner/service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: paca-agent-runner
+  namespace: paca
+  labels:
+    helm.sh/chart: paca-0.19.0
+    app.kubernetes.io/name: paca
+    app.kubernetes.io/instance: paca
+    app.kubernetes.io/version: "0.19.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/component: agent-runner
+spec:
+  selector:
+    app.kubernetes.io/name: paca
+    app.kubernetes.io/instance: paca
+    app.kubernetes.io/component: agent-runner
+  ports:
+    - port: 8080
+      targetPort: http
+      name: http
+
+---
+# Source: paca/templates/api/service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: paca-api
+  namespace: paca
+  labels:
+    helm.sh/chart: paca-0.19.0
+    app.kubernetes.io/name: paca
+    app.kubernetes.io/instance: paca
+    app.kubernetes.io/version: "0.19.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/component: api
+spec:
+  selector:
+    app.kubernetes.io/name: paca
+    app.kubernetes.io/instance: paca
+    app.kubernetes.io/component: api
+  ports:
+    - port: 8080
+      targetPort: http
+      name: http
+
+---
+# Source: paca/templates/gateway/service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: paca-gateway
+  namespace: paca
+  labels:
+    helm.sh/chart: paca-0.19.0
+    app.kubernetes.io/name: paca
+    app.kubernetes.io/instance: paca
+    app.kubernetes.io/version: "0.19.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/component: gateway
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: paca
+    app.kubernetes.io/instance: paca
+    app.kubernetes.io/component: gateway
+  ports:
+    - port: 80
+      targetPort: http
+      name: http
+    # Internal-only mcp/skills bundle port — see the Caddyfile's own doc
+    # comment on why agent-runner/the MCP server fetch plugin bundles here
+    # instead of the public port above. Not meant to be reachable outside
+    # the cluster; this Service's own type (ClusterIP by default) already
+    # keeps it that way unless gateway.service.type is set to
+    # LoadBalancer/NodePort, in which case it's exposed alongside the
+    # public port — no worse than Compose's own default network, where
+    # every container on the same network can already reach it too.
+    - port: 8080
+      targetPort: internal
+      name: internal
+
+---
+# Source: paca/templates/realtime/service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: paca-realtime
+  namespace: paca
+  labels:
+    helm.sh/chart: paca-0.19.0
+    app.kubernetes.io/name: paca
+    app.kubernetes.io/instance: paca
+    app.kubernetes.io/version: "0.19.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/component: realtime
+spec:
+  selector:
+    app.kubernetes.io/name: paca
+    app.kubernetes.io/instance: paca
+    app.kubernetes.io/component: realtime
+  ports:
+    - port: 3001
+      targetPort: http
+      name: http
+
+---
+# Source: paca/templates/valkey/service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: paca-valkey
+  namespace: paca
+  labels:
+    helm.sh/chart: paca-0.19.0
+    app.kubernetes.io/name: paca
+    app.kubernetes.io/instance: paca
+    app.kubernetes.io/version: "0.19.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/component: valkey
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: paca
+    app.kubernetes.io/instance: paca
+    app.kubernetes.io/component: valkey
+  ports:
+    - port: 6379
+      targetPort: valkey
+      name: valkey
+
+---
+# Source: paca/templates/web/service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: paca-web
+  namespace: paca
+  labels:
+    helm.sh/chart: paca-0.19.0
+    app.kubernetes.io/name: paca
+    app.kubernetes.io/instance: paca
+    app.kubernetes.io/version: "0.19.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/component: web
+spec:
+  selector:
+    app.kubernetes.io/name: paca
+    app.kubernetes.io/instance: paca
+    app.kubernetes.io/component: web
+  ports:
+    - port: 3000
+      targetPort: http
+      name: http
+
+---
+# Source: paca/charts/rustfs/templates/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: paca-rustfs
+  namespace: paca
+  labels:
+    helm.sh/chart: rustfs-1.0.0-rc.6
+    app.kubernetes.io/name: rustfs
+    app.kubernetes.io/instance: paca
+    app.kubernetes.io/version: "1.0.0-rc.6"
+    app.kubernetes.io/managed-by: Helm
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: rustfs
+      app.kubernetes.io/instance: paca
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: rustfs
+        app.kubernetes.io/instance: paca
+    spec:
+      serviceAccountName: paca-rustfs
+      imagePullSecrets:
+        []
+      affinity:
+      priorityClassName: 
+      securityContext:
+        fsGroup: 10001
+        runAsGroup: 10001
+        runAsUser: 10001
+      initContainers:
+        - name: init-step
+          image: "busybox:stable"
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+          command:
+            - sh
+            - -c
+            - |
+              mkdir -p /data
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      containers:
+        - name: rustfs
+          image: "rustfs/rustfs:1.0.0-rc.6"
+          command: ["/usr/bin/rustfs"]
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+          ports:
+            - name: endpoint
+              containerPort: 9000
+            - name: console
+              containerPort: 9001
+          envFrom:
+            - configMapRef:
+                name: paca-rustfs-config
+            - secretRef:
+                name: paca-rustfs-creds
+          resources:
+            limits:
+              memory: 1Gi
+            requests:
+              cpu: 100m
+              memory: 256Mi
+          
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 9000
+              scheme: HTTP
+            initialDelaySeconds: 30
+            periodSeconds: 5
+            timeoutSeconds: 3
+            successThreshold: 1
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: 9000
+              scheme: HTTP
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            timeoutSeconds: 3
+            successThreshold: 1
+            failureThreshold: 3
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: paca-rustfs-data
+
+---
+# Source: paca/templates/agent-runner/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: paca-agent-runner
+  namespace: paca
+  labels:
+    helm.sh/chart: paca-0.19.0
+    app.kubernetes.io/name: paca
+    app.kubernetes.io/instance: paca
+    app.kubernetes.io/version: "0.19.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/component: agent-runner
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: paca
+      app.kubernetes.io/instance: paca
+      app.kubernetes.io/component: agent-runner
+  template:
+    metadata:
+      labels:
+        helm.sh/chart: paca-0.19.0
+        app.kubernetes.io/name: paca
+        app.kubernetes.io/instance: paca
+        app.kubernetes.io/version: "0.19.0"
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/component: agent-runner
+    spec:
+      serviceAccountName: paca-agent-runner
+      containers:
+        - name: agent-runner
+          image: "ghcr.io/paca-ai/paca-agent-runner:0.19.0"
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+              name: http
+          # No SSH/port-forward container ports here, deliberately — this
+          # Pod itself never listens on any of them. Each environment's own
+          # port(s) are published directly on a per-environment NodePort
+          # Service, created dynamically by ensureEnvironmentService (see
+          # internal/sandbox/k8s/environment.go), not templated here or
+          # anywhere else in this chart.
+          env:
+            - name: VALKEY_URL
+              valueFrom:
+                secretKeyRef:
+                  name: paca-secrets
+                  key: REDIS_URL
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: paca-secrets
+                  key: DATABASE_URL
+            - name: INTERNAL_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: paca-secrets
+                  key: INTERNAL_API_KEY
+            # Fully-qualified (not bare) service DNS: these are forwarded
+            # verbatim into every sandbox Job's env (see executor.go's
+            # Options.PacaAPIURL/PacaGatewayURL), which for the kubernetes
+            # sandbox backend may run in a different namespace than this
+            # Deployment (agentRunner.sandbox.namespace) — a bare name only
+            # resolves within the *same* namespace as the Pod using it.
+            - name: PACA_API_URL
+              value: "http://paca-api.paca.svc:8080"
+            - name: PACA_GATEWAY_URL
+              value: "http://paca-gateway.paca.svc:8080"
+            - name: AGENT_SERVER_IMAGE
+              value: "ghcr.io/paca-ai/paca-agent-server-goose:0.19.0"
+            - name: SANDBOX_BACKEND
+              value: "kubernetes"
+            # Always set explicitly (never left to inClusterNamespace()'s
+            # own-pod-namespace fallback in internal/config): this must
+            # match paca.sandboxNamespace exactly, since that's the
+            # namespace role.yaml/rolebinding.yaml/sandbox-namespace.yaml
+            # grant RBAC in and create. Leaving this conditional on
+            # .Values.agentRunner.sandbox.namespace being explicitly set
+            # let the two defaults diverge whenever an operator left it
+            # unset — RBAC lives in "<release>-sandbox" while the pod's own
+            # namespace fallback pointed at .Release.Namespace instead,
+            # producing exactly the "persistentvolumeclaims is forbidden"
+            # error this comment is here to prevent.
+            - name: SANDBOX_NAMESPACE
+              value: "paca-sandbox"
+            - name: SANDBOX_CPU_LIMIT
+              value: "1"
+            - name: SANDBOX_MEMORY_LIMIT
+              value: "2Gi"
+            - name: WORKER_CONCURRENCY
+              value: "10"
+            - name: CHAT_SANDBOX_IDLE_TIMEOUT_MINUTES
+              value: "3"
+            - name: AGENT_RUNNER_ALLOWED_AGENT_IDS
+              value: "*"
+            - name: LOG_LEVEL
+              value: "info"
+            - name: ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: paca-secrets
+                  key: ENCRYPTION_KEY
+            # Port forwarding (docs/ai-agent/environment-management.md's
+            # "Port Forwarding" section) — the same idea as the SSH range
+            # above, for user-added port forwards instead; off unless
+            # agentRunner.portForward.enabled.
+            - name: PORT_FORWARD_RANGE_START
+              value: "30300"
+            - name: PORT_FORWARD_RANGE_END
+              value: "30399"
+            # Same environments.portForwardHost the api Deployment already
+            # gets (see templates/api/deployment.yaml), for a different
+            # consumer: this service uses it to tell an environment-attached
+            # conversation's agent the real `host:port` address each of its
+            # port forwards is reachable at, not just to echo it back to the
+            # web app's Connect page.
+            - name: PORT_FORWARD_HOST
+              value: ""
+          readinessProbe:
+            httpGet:
+              path: /llm/models
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /llm/models
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            limits:
+              memory: 512Mi
+            requests:
+              cpu: 100m
+              memory: 128Mi
+
+---
+# Source: paca/templates/api/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: paca-api
+  namespace: paca
+  labels:
+    helm.sh/chart: paca-0.19.0
+    app.kubernetes.io/name: paca
+    app.kubernetes.io/instance: paca
+    app.kubernetes.io/version: "0.19.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/component: api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: paca
+      app.kubernetes.io/instance: paca
+      app.kubernetes.io/component: api
+  template:
+    metadata:
+      labels:
+        helm.sh/chart: paca-0.19.0
+        app.kubernetes.io/name: paca
+        app.kubernetes.io/instance: paca
+        app.kubernetes.io/version: "0.19.0"
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/component: api
+    spec:
+      containers:
+        - name: api
+          image: "ghcr.io/paca-ai/paca-api:0.19.0"
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+              name: http
+          env:
+            - name: ENV
+              value: "production"
+            - name: PORT
+              value: "8080"
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: paca-secrets
+                  key: DATABASE_URL
+            - name: REDIS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: paca-secrets
+                  key: REDIS_URL
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: paca-secrets
+                  key: JWT_SECRET
+            - name: JWT_ACCESS_TTL
+              value: "15m"
+            - name: JWT_REFRESH_TTL
+              value: "168h"
+            - name: JWT_REFRESH_SESSION_TTL
+              value: "24h"
+            - name: COOKIE_SECURE
+              value: "true"
+            - name: AUTH_RATE_LIMIT_PER_MINUTE
+              value: "20"
+            - name: ADMIN_USERNAME
+              value: "admin"
+            - name: ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: paca-secrets
+                  key: ADMIN_PASSWORD
+            - name: STORAGE_PROVIDER
+              value: "rustfs"
+            - name: STORAGE_ENDPOINT
+              value: "paca-rustfs-svc:9000"
+            - name: STORAGE_PUBLIC_URL
+              value: "https://paca.r2z2.cc/storage"
+            - name: STORAGE_REGION
+              value: "us-east-1"
+            - name: STORAGE_BUCKET
+              value: "paca"
+            - name: STORAGE_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: paca-rustfs-creds
+                  key: RUSTFS_ACCESS_KEY
+            - name: STORAGE_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: paca-rustfs-creds
+                  key: RUSTFS_SECRET_KEY
+            - name: STORAGE_USE_SSL
+              value: "false"
+            - name: ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: paca-secrets
+                  key: ENCRYPTION_KEY
+            - name: PUBLIC_URL
+              value: "https://paca.r2z2.cc"
+            - name: PLUGINS_WASM_DIR
+              value: /plugins
+            - name: PLUGINS_FRONTEND_DIR
+              value: /plugins-frontend
+            - name: PLUGINS_MCP_DIR
+              value: /plugins-mcp
+            - name: PLUGINS_SKILLS_DIR
+              value: /plugins-skills
+            - name: AI_AGENT_URL
+              value: "http://paca-agent-runner:8080"
+            - name: AI_AGENT_INTERNAL_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: paca-secrets
+                  key: INTERNAL_API_KEY
+            # Purely descriptive (see values.yaml's environments.sshBastionHost/
+            # environments.portForwardHost doc comments) — GET
+            # /environments/config echoes these back to the frontend.
+            # Always set (empty when a feature isn't enabled) — Go's plain
+            # os.Getenv treats unset and empty-string identically, so this
+            # is safe either way.
+            - name: SSH_BASTION_HOST
+              value: ""
+            - name: PORT_FORWARD_HOST
+              value: ""
+          readinessProbe:
+            httpGet:
+              path: /api/healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/healthz
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          volumeMounts:
+            - name: plugins
+              mountPath: /plugins
+              subPath: backend
+            - name: plugins
+              mountPath: /plugins-frontend
+              subPath: frontend
+            - name: plugins
+              mountPath: /plugins-mcp
+              subPath: mcp
+            - name: plugins
+              mountPath: /plugins-skills
+              subPath: skills
+          resources:
+            limits:
+              memory: 512Mi
+            requests:
+              cpu: 100m
+              memory: 128Mi
+      volumes:
+        - name: plugins
+          persistentVolumeClaim:
+            claimName: paca-plugins
+
+---
+# Source: paca/templates/gateway/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: paca-gateway
+  namespace: paca
+  labels:
+    helm.sh/chart: paca-0.19.0
+    app.kubernetes.io/name: paca
+    app.kubernetes.io/instance: paca
+    app.kubernetes.io/version: "0.19.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/component: gateway
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: paca
+      app.kubernetes.io/instance: paca
+      app.kubernetes.io/component: gateway
+  template:
+    metadata:
+      labels:
+        helm.sh/chart: paca-0.19.0
+        app.kubernetes.io/name: paca
+        app.kubernetes.io/instance: paca
+        app.kubernetes.io/version: "0.19.0"
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/component: gateway
+      annotations:
+        # Forces a rollout when the Caddyfile ConfigMap changes — Caddy
+        # doesn't hot-reload a bind-mounted file the way `caddy reload`
+        # against its admin API does.
+        checksum/caddyfile: 679a924954076b1f84a73d69f4cde9987427c672ef58330547b4a26d59ac8a26
+    spec:
+      containers:
+        - name: gateway
+          image: "caddy:2-alpine"
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 80
+              name: http
+            - containerPort: 443
+              name: https
+            - containerPort: 8080
+              name: internal
+          env:
+            - name: SITE_ADDRESS
+              value: ":80"
+            - name: API_UPSTREAM
+              value: "paca-api:8080"
+            - name: REALTIME_UPSTREAM
+              value: "paca-realtime:3001"
+            - name: WEB_UPSTREAM
+              value: "paca-web:3000"
+            - name: AGENT_RUNNER_UPSTREAM
+              value: "paca-agent-runner:8080"
+            - name: STORAGE_UPSTREAM
+              value: "paca-rustfs-svc:9000"
+          volumeMounts:
+            - name: caddyfile
+              mountPath: /etc/caddy/Caddyfile
+              subPath: Caddyfile
+              readOnly: true
+            - name: plugins
+              mountPath: /var/www/plugins
+              subPath: frontend
+              readOnly: true
+            - name: plugins
+              mountPath: /var/www/plugins-mcp
+              subPath: mcp
+              readOnly: true
+            - name: plugins
+              mountPath: /var/www/plugins-skills
+              subPath: skills
+              readOnly: true
+            - name: caddy-data
+              mountPath: /data
+          readinessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            limits:
+              memory: 256Mi
+            requests:
+              cpu: 50m
+              memory: 64Mi
+      volumes:
+        - name: caddyfile
+          configMap:
+            name: paca-gateway
+        - name: plugins
+          persistentVolumeClaim:
+            claimName: paca-plugins
+        # Caddy's own TLS certificate/state storage — see the Caddyfile's
+        # SITE_ADDRESS doc comment. emptyDir is fine even for automatic
+        # HTTPS: a Pod recreation triggers one re-issuance, not a lost
+        # deployment, since Let's Encrypt/Caddy's local CA both reissue on
+        # demand. Use a PVC here instead if avoiding that re-issuance on
+        # every rollout matters to you.
+        - name: caddy-data
+          emptyDir: {}
+
+---
+# Source: paca/templates/realtime/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: paca-realtime
+  namespace: paca
+  labels:
+    helm.sh/chart: paca-0.19.0
+    app.kubernetes.io/name: paca
+    app.kubernetes.io/instance: paca
+    app.kubernetes.io/version: "0.19.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/component: realtime
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: paca
+      app.kubernetes.io/instance: paca
+      app.kubernetes.io/component: realtime
+  template:
+    metadata:
+      labels:
+        helm.sh/chart: paca-0.19.0
+        app.kubernetes.io/name: paca
+        app.kubernetes.io/instance: paca
+        app.kubernetes.io/version: "0.19.0"
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/component: realtime
+    spec:
+      containers:
+        - name: realtime
+          image: "ghcr.io/paca-ai/paca-realtime:0.19.0"
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 3001
+              name: http
+          env:
+            - name: PORT
+              value: "3001"
+            - name: NODE_ENV
+              value: "production"
+            - name: API_URL
+              value: "http://paca-api:8080"
+            - name: REDIS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: paca-secrets
+                  key: REDIS_URL
+            - name: CORS_ORIGINS
+              value: "https://paca.r2z2.cc"
+            - name: LOG_LEVEL
+              value: "info"
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            limits:
+              memory: 256Mi
+            requests:
+              cpu: 50m
+              memory: 64Mi
+
+---
+# Source: paca/templates/web/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: paca-web
+  namespace: paca
+  labels:
+    helm.sh/chart: paca-0.19.0
+    app.kubernetes.io/name: paca
+    app.kubernetes.io/instance: paca
+    app.kubernetes.io/version: "0.19.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/component: web
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: paca
+      app.kubernetes.io/instance: paca
+      app.kubernetes.io/component: web
+  template:
+    metadata:
+      labels:
+        helm.sh/chart: paca-0.19.0
+        app.kubernetes.io/name: paca
+        app.kubernetes.io/instance: paca
+        app.kubernetes.io/version: "0.19.0"
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/component: web
+    spec:
+      containers:
+        - name: web
+          image: "ghcr.io/paca-ai/paca-web:0.19.0"
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 3000
+              name: http
+          readinessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            limits:
+              memory: 256Mi
+            requests:
+              cpu: 50m
+              memory: 64Mi
+
+---
+# Source: paca/charts/nfsProvisioner/templates/statefulset.yaml
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  namespace: paca
+  name: paca-nfs-provisioner
+  labels:
+    app: nfsProvisioner
+    chart: nfsProvisioner-1.8.0
+    heritage: Helm
+    release: paca
+spec:
+  # TODO: Investigate how/if nfs-provisioner can be scaled out beyond 1 replica
+  replicas: 1
+  selector:
+    matchLabels:
+      app: nfsProvisioner
+      release: paca
+  serviceName: paca-nfs-provisioner
+  template:
+    metadata:
+      labels:
+        app: nfsProvisioner
+        chart: nfsProvisioner-1.8.0
+        heritage: Helm
+        release: paca
+    spec:
+      # NOTE: This is 10 seconds longer than the default nfs-provisioner --grace-period value of 90sec
+      terminationGracePeriodSeconds: 100
+      serviceAccountName: paca-nfs-provisioner
+      containers:
+        - name: nfs-provisioner
+          image: "registry.k8s.io/sig-storage/nfs-provisioner:v4.0.8"
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: nfs
+              containerPort: 2049
+              protocol: TCP
+            - name: nfs-udp
+              containerPort: 2049
+              protocol: UDP
+            - name: nlockmgr
+              containerPort: 32803
+              protocol: TCP
+            - name: nlockmgr-udp
+              containerPort: 32803
+              protocol: UDP
+            - name: mountd
+              containerPort: 20048
+              protocol: TCP
+            - name: mountd-udp
+              containerPort: 20048
+              protocol: UDP
+            - name: rquotad
+              containerPort: 875
+              protocol: TCP
+            - name: rquotad-udp
+              containerPort: 875
+              protocol: UDP
+            - name: rpcbind
+              containerPort: 111
+              protocol: TCP
+            - name: rpcbind-udp
+              containerPort: 111
+              protocol: UDP
+            - name: statd
+              containerPort: 662
+              protocol: TCP
+            - name: statd-udp
+              containerPort: 662
+              protocol: UDP
+          securityContext:
+            capabilities:
+              add:
+              - DAC_READ_SEARCH
+              - SYS_RESOURCE
+          args:
+            - "-provisioner=cluster.local/paca-nfs-provisioner"
+          env:
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: SERVICE_NAME
+              value: paca-nfs-provisioner
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+          volumeMounts:
+            - name: data
+              mountPath: /export
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ "ReadWriteOnce" ]
+        storageClassName: "local-path"
+        resources:
+          requests:
+            storage: "1Gi"
+
+---
+# Source: paca/templates/valkey/statefulset.yaml
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: paca-valkey
+  namespace: paca
+  labels:
+    helm.sh/chart: paca-0.19.0
+    app.kubernetes.io/name: paca
+    app.kubernetes.io/instance: paca
+    app.kubernetes.io/version: "0.19.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/component: valkey
+spec:
+  serviceName: paca-valkey
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: paca
+      app.kubernetes.io/instance: paca
+      app.kubernetes.io/component: valkey
+  template:
+    metadata:
+      labels:
+        helm.sh/chart: paca-0.19.0
+        app.kubernetes.io/name: paca
+        app.kubernetes.io/instance: paca
+        app.kubernetes.io/version: "0.19.0"
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/component: valkey
+    spec:
+      containers:
+        - name: valkey
+          image: "valkey/valkey:8-alpine"
+          args: ["valkey-server", "--appendonly", "yes"]
+          ports:
+            - containerPort: 6379
+              name: valkey
+          readinessProbe:
+            exec:
+              command: ["valkey-cli", "ping"]
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            exec:
+              command: ["valkey-cli", "ping"]
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          resources:
+            limits:
+              memory: 512Mi
+            requests:
+              cpu: 100m
+              memory: 128Mi
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 5Gi
+
+---
+# Source: paca/templates/ingress.yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: paca
+  namespace: paca
+  labels:
+    helm.sh/chart: paca-0.19.0
+    app.kubernetes.io/name: paca
+    app.kubernetes.io/instance: paca
+    app.kubernetes.io/version: "0.19.0"
+    app.kubernetes.io/managed-by: Helm
+spec:
+  rules:
+    - host: "paca.r2z2.cc"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: paca-gateway
+                port:
+                  number: 80
+---
+# Source: paca/charts/rustfs/templates/tests/test-connection.yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: "paca-rustfs-test-connection"
+  namespace: paca
+  labels:
+    helm.sh/chart: rustfs-1.0.0-rc.6
+    app.kubernetes.io/name: rustfs
+    app.kubernetes.io/instance: paca
+    app.kubernetes.io/version: "1.0.0-rc.6"
+    app.kubernetes.io/managed-by: Helm
+  annotations:
+    "helm.sh/hook": test
+spec:
+  containers:
+    - name: wget
+      image: "busybox:stable"
+      imagePullPolicy: IfNotPresent
+      command: ['wget']
+      args: ['-O', '/dev/null', 'paca-rustfs-svc:9000/health']
+  restartPolicy: Never

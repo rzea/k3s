@@ -1,0 +1,78 @@
+# Paca (https://github.com/Paca-AI/paca) — official Helm chart values for dmz-k3s.
+#
+# The chart is NOT applied with helm. It is rendered locally to the plain
+# manifests committed as rendered-chart.yaml (see README.md for the exact
+# commands), then applied with the repo's usual scp + kubectl apply -k flow.
+#
+# Secrets are never in this file (ADR-0001): every Secret this release reads
+# is created imperatively on the server first — see README.md.
+# - paca-secrets:       JWT_SECRET, ADMIN_PASSWORD, ENCRYPTION_KEY,
+#                       INTERNAL_API_KEY, DATABASE_URL, REDIS_URL
+# - paca-rustfs-creds:  RUSTFS_ACCESS_KEY, RUSTFS_SECRET_KEY
+
+# Public base URL — drives STORAGE_PUBLIC_URL, realtime CORS origins and the
+# derived config. cookieSecure stays true (default): browsers see HTTPS from
+# the Cloudflare Edge; Traefik terminates TLS with the *.r2z2.cc Origin CA cert.
+publicUrl: https://paca.r2z2.cc
+
+# All app credentials come from the imperative Secret above.
+secrets:
+  existingSecret: paca-secrets
+
+# Postgres is the App's own CNPG cluster (cnpg-cluster.yaml), per the repo
+# convention that every App owns one. DATABASE_URL in paca-secrets points at
+# paca-postgres-rw:5432/paca.
+postgres:
+  enabled: false
+
+# Bundled Valkey (Redis-compatible) cache/pub-sub — Service paca-valkey:6379.
+valkey:
+  enabled: true
+
+# Bundled RustFS (S3-compatible object storage) for uploads/attachments.
+# Credentials come from our own Secret; the api reads the same two keys from
+# it. The endpoint is the in-cluster paca-rustfs-svc:9000, served publicly
+# through the gateway at /storage.
+rustfs:
+  enabled: true
+  secret:
+    existingSecret: paca-rustfs-creds
+
+storage:
+  provider: rustfs
+
+# ingress.enabled=true is what makes the gateway serve plain HTTP on :80 —
+# TLS is terminated by Traefik in front of it (matching the chart's own
+# "TLS terminated at an Ingress" mode). It also renders the chart's stock
+# networking.k8s.io Ingress, which kustomization.yaml deletes; our Traefik
+# IngressRoute (ingressroute.yaml) does the real routing.
+ingress:
+  enabled: true
+  host: paca.r2z2.cc
+
+# Installed plugins need a ReadWriteMany volume shared between the api pod
+# (writer) and gateway pod (server). local-path is RWO-only, so the chart's
+# bundled NFS-Ganesha provisioner layers an RWX 'nfs' StorageClass over
+# local-path — its sanctioned path for single-node clusters. The plugins PVC
+# picks up the 'nfs' class automatically.
+#
+# fullnameOverride works around an upstream chart bug (v0.19.0): the
+# subchart's alias is camelCase ("nfsProvisioner"), so its default resource
+# names ("paca-nfsProvisioner") violate RFC 1123 lowercasing and the API
+# server rejects them. This pins valid lowercase names; the StorageClass's
+# provisioner string (cluster.local/paca-nfs-provisioner) follows it.
+nfsProvisioner:
+  enabled: true
+  fullnameOverride: paca-nfs-provisioner
+  persistence:
+    storageClass: local-path
+    size: 1Gi
+
+# Each active AI-agent conversation spawns a sandbox pod in the dedicated
+# paca-sandbox namespace (created by the chart, RBAC-scoped to it). Sized
+# down from upstream's 2 CPU / 4Gi default for the single-node home server;
+# raise if agents feel starved.
+agentRunner:
+  sandbox:
+    cpuLimit: "1"
+    memoryLimit: "2Gi"

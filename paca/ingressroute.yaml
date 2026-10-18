@@ -1,0 +1,34 @@
+apiVersion: traefik.io/v1alpha1
+kind: TLSOption
+metadata:
+  name: cloudflare-aop
+  namespace: paca
+  labels:
+    app.kubernetes.io/part-of: paca
+spec:
+  clientAuth:
+    clientAuthType: RequireAndVerifyClientCert
+    secretNames:
+      - cloudflare-aop-ca
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: paca
+  namespace: paca
+  labels:
+    app.kubernetes.io/part-of: paca
+spec:
+  entryPoints:
+    - websecure
+  routes:
+    - kind: Rule
+      match: Host(`paca.r2z2.cc`)
+      services:
+        - name: paca-gateway
+          port: 80
+  tls:
+    secretName: paca-tls
+    options:
+      name: cloudflare-aop
+      namespace: paca

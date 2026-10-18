@@ -1,0 +1,65 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - cnpg-cluster.yaml
+  - backup.yaml
+  - rendered-chart.yaml
+  - ingressroute.yaml
+patches:
+  # The chart renders a stock networking.k8s.io Ingress when ingress.enabled
+  # is true (that's also what makes its gateway serve plain HTTP). Routing is
+  # ours instead: the Traefik IngressRoute below, with the *.r2z2.cc Origin CA
+  # cert + Cloudflare AOP TLSOption. Delete the chart's Ingress so Traefik
+  # doesn't also route paca.r2z2.cc on the plain-HTTP entry point (no AOP).
+  - patch: |-
+      $patch: delete
+      apiVersion: networking.k8s.io/v1
+      kind: Ingress
+      metadata:
+        name: paca
+    target:
+      kind: Ingress
+      name: paca
+  # The rustfs subchart ships a helm-test Pod (busybox `nc` check). Irrelevant
+  # outside helm — delete it rather than letting it run as a plain pod.
+  - patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Pod
+      metadata:
+        name: paca-rustfs-test-connection
+    target:
+      kind: Pod
+      name: paca-rustfs-test-connection
+  # TEMPORARY image override: upstream 0.19.0 has two IPv6-only-cluster bugs
+  # (upstream PR Paca-AI/paca#572), both fixed in this locally built image:
+  # 1. Sandbox readiness URLs are built as "http://<podIP>:3284" with no IPv6
+  #    bracketing. Our pod CIDR is IPv6-only (fd42:42:42::/64), so the URL
+  #    fails url.Parse and agent-runner's WaitForReady nil-derefs the failed
+  #    request — a Go panic killing the whole process on every conversation
+  #    cold start (task "queued" + "Setting up your environment…" forever).
+  # 2. Every sandbox goose server binds --host 0.0.0.0 (IPv4-only), which is
+  #    unreachable over an IPv6-only pod network — every conversation then
+  #    fails "none became ready after 2m" and the sandbox is torn down.
+  # Imported into the node's containerd by hand (no registry). Remove this
+  # patch once a Paca release ships both fixes, and re-render per README.md.
+  # See paca/README.md's "IPv6 fix" note.
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: paca-agent-runner
+      spec:
+        template:
+          spec:
+            containers:
+              - name: agent-runner
+                image: ghcr.io/paca-ai/paca-agent-runner:0.19.0-ipv6fix2
+    target:
+      kind: Deployment
+      name: paca-agent-runner
+  # NOTE: the bundled NFS provisioner subchart's missing metadata.namespace is
+  # fixed in the render itself (render-postprocess.sh), not here — kustomize
+  # cannot patch namespace, and its namespace transformer would also move the
+  # chart's paca-sandbox Role/RoleBinding into paca.

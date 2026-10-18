@@ -1,0 +1,176 @@
+# First-boot seed for /config. The initContainer copies each file only when
+# it does not exist yet; Home Assistant owns both from then on (UI edits
+# persist to the PVC).
+#
+# - configuration.yaml: `default_config` only. The `http:` YAML block is
+#   deprecated since 2026.8 (breaks 2027.2) — HTTP server settings live in
+#   .storage/http, seeded alongside.
+# - .storage/http: HTTP server config as the *stable* (already-confirmed)
+#   slot. Seeding it directly is the maintainer-documented headless path for
+#   installs behind a reverse proxy — otherwise HA stages the settings as
+#   "pending", and after 5 minutes without an administrator confirming them
+#   in the frontend, reverts to defaults (which breaks proxied access:
+#   400 "HTTP integration is not set-up for reverse proxies"). The stable
+#   dict must be well-formed — every schema key present — because HA
+#   direct-accesses the values on load (a partial dict crashes with a
+#   KeyError, e.g. 'ssl_profile').
+#
+# Server/trusted-proxy notes (post dual-stack conversion, 2026-10-18):
+# - server_host '::' binds both families once pods are dual-stack (v4 arrives
+#   via v4-mapped addresses).
+# - trusted_proxies holds BOTH pod CIDRs: Traefik sources connections from a
+#   pod IP in either family (v6 fd42:42:42::/64, v4 10.42.0.0/16) and HA
+#   blocks X-Forwarded-For from untrusted senders.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: home-assistant-config-seed
+  namespace: home-assistant
+  labels:
+    app.kubernetes.io/part-of: home-assistant
+data:
+  configuration.yaml: |
+    default_config:
+  http-storage.json: |
+    {
+      "version": 2,
+      "minor_version": 2,
+      "key": "http",
+      "data": {
+        "stable": {
+          "server_host": ["::"],
+          "server_port": 8123,
+          "cors_allowed_origins": ["https://cast.home-assistant.io"],
+          "use_x_forwarded_for": true,
+          "trusted_proxies": ["fd42:42:42::/64", "10.42.0.0/16"],
+          "login_attempts_threshold": -1,
+          "ip_ban_enabled": true,
+          "ssl_profile": "modern",
+          "use_x_frame_options": true,
+          "created_at": "2026-10-17T19:00:00+00:00",
+          "error": null,
+          "error_message": null
+        },
+        "pending": null,
+        "yaml_migration_done": true
+      }
+    }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: home-assistant-config
+  namespace: home-assistant
+  labels:
+    app.kubernetes.io/part-of: home-assistant
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: home-assistant
+  namespace: home-assistant
+  labels:
+    app.kubernetes.io/name: home-assistant
+    app.kubernetes.io/component: app
+    app.kubernetes.io/part-of: home-assistant
+spec:
+  # Never two pods at once: SQLite lives on the single RWO PVC and a rollout
+  # surge would mean two writers.
+  strategy:
+    type: Recreate
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: home-assistant
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: home-assistant
+        app.kubernetes.io/component: app
+        app.kubernetes.io/part-of: home-assistant
+    spec:
+      initContainers:
+        - name: seed-config
+          image: busybox:1.36
+          command:
+            - sh
+            - -c
+            - |
+              [ -f /config/configuration.yaml ] || cp /seed/configuration.yaml /config/configuration.yaml
+              mkdir -p /config/.storage
+              [ -f /config/.storage/http ] || cp /seed/http-storage.json /config/.storage/http
+          volumeMounts:
+            - name: seed
+              mountPath: /seed
+            - name: config
+              mountPath: /config
+      containers:
+        - name: home-assistant
+          # The image runs as root by design (Container mode); no fsGroup.
+          image: ghcr.io/home-assistant/home-assistant:2026.10.2
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: TZ
+              value: Etc/UTC
+          ports:
+            - name: http
+              containerPort: 8123
+          startupProbe:
+            # First boot creates the SQLite DB and frontend state; allow 5 min.
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 10
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 30
+            failureThreshold: 5
+          resources:
+            requests:
+              cpu: 250m
+              memory: 1Gi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+          volumeMounts:
+            - name: config
+              mountPath: /config
+      volumes:
+        - name: seed
+          configMap:
+            name: home-assistant-config-seed
+        - name: config
+          persistentVolumeClaim:
+            claimName: home-assistant-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: home-assistant
+  namespace: home-assistant
+  labels:
+    app.kubernetes.io/name: home-assistant
+    app.kubernetes.io/part-of: home-assistant
+spec:
+  selector:
+    app.kubernetes.io/name: home-assistant
+  ports:
+    - name: http
+      port: 8123
+      targetPort: http
