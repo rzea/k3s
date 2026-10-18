@@ -5,9 +5,16 @@ One-node k3s cluster (`dmz-k3s-1`) on the home server. Public app requests enter
 ## Live network layout
 
 The pod network is **dual-stack** since 2026-10-18 ([ADR-0003](./docs/adr/0003-dual-stack-pod-network.md)):
-pods and Services hold both families — pods in `fd42:42:42::/56` (primary,
+the CIDR space holds both families — pods in `fd42:42:42::/56` (primary,
 v6) plus `10.42.0.0/16`, Services in `fd42:43:43::/112` (primary) plus
-`10.43.0.0/16`. The node is dual-stack on the LAN (v6 SLAAC GUA primary,
+`10.43.0.0/16`. The CIDR space being dual-stack does not make every Service
+dual-stack: app Services are deliberately single-stack IPv6 (k3s defaults
+new Services to `ipFamilyPolicy: SingleStack` with the primary family). Only
+kube-system Services (`kube-dns`, `metrics-server`, `traefik`) are actually
+dual-stack. Flip a Service to `PreferDualStack` only when a workload
+genuinely needs to dial it over IPv4; revisit if that ever happens.
+
+The node is dual-stack on the LAN (v6 SLAAC GUA primary,
 `192.168.40.20`). Pod egress: NAT66 for ULA v6, automatic masquerade for v4;
 Jool NAT64 (`64:ff9b::/96` + CoreDNS AAAA synthesis) remains available as a
 fallback for v6-only workloads.

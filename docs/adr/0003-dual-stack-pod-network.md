@@ -1,7 +1,13 @@
 # The pod network is dual-stack; the LB stays IPv6-only
 
-Since 2026-10-18 the cluster pod network is dual-stack: pods and Services have
-both an IPv4 and an IPv6 address. The driver was Home Assistant needing to
+Since 2026-10-18 the cluster pod network is dual-stack: the pod and Service
+CIDR spaces hold both families. Pods always get both addresses. Services do
+too only where configured — kube-system Services (`kube-dns`,
+`metrics-server`, `traefik`) are dual-stack; all app Services are
+deliberately single-stack IPv6, because no workload needs to dial an app
+Service over v4. Flip one to `PreferDualStack` if that ever changes.
+
+The driver was Home Assistant needing to
 reach IPv4-only LAN devices (Tuya et al.) — previously only reachable through
 the node's Jool NAT64 (`64:ff9b::/96` + CoreDNS AAAA synthesis), which
 LAN-local IPv4 devices cannot use. The IPv6 setup is unchanged in every
@@ -60,6 +66,9 @@ observable way: same pod/service ULA CIDRs, same LB address
   `trusted_proxies` must list **both** pod CIDRs — Traefik dials apps over
   either family (see [home-assistant/README.md](../../home-assistant/README.md)).
 - `zeroconf` works in HA again (it needed an IPv4 address).
+- The dual-stack CIDRs do not make app Services dual-stack: they default to
+  `SingleStack` IPv6 (primary family), and that is deliberate — see
+  [CONTEXT.md](../../CONTEXT.md).
 - A cluster rebuild re-pulls every container image (containerd content is
   wiped); image-cache-only artifacts stop working (this bit
   `paca-agent-runner:0.19.0-ipv6fix2`, whose tag is gone upstream).
