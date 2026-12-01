@@ -1,0 +1,102 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gamesgalaxy
+  namespace: webapps
+  labels:
+    app: gamesgalaxy
+    version: v1
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: gamesgalaxy
+  template:
+    metadata:
+      labels:
+        app: gamesgalaxy
+        version: v1
+    spec:
+      imagePullSecrets:
+        - name: ghcr-secret
+      containers:
+        - name: gamesgalaxy
+          image: ghcr.io/rzea/gamesgalaxy:1.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 3000
+          env:
+            - name: PORT
+              value: "3000"
+            - name: NODE_ENV
+              value: production
+            # Cluster CA bundle workaround (see ../security/README.md):
+            # trust the host's patched bundle; point SSL_CERT_DIR at an
+            # empty dir so per-cert links cannot re-enable the
+            # distrusted root. Node.js uses OpenSSL's configured store
+            # via --use-openssl-ca.
+            - name: NODE_OPTIONS
+              value: --use-openssl-ca
+            - name: SSL_CERT_FILE
+              value: /etc/ssl/certs/ca-certificates.crt
+            - name: SSL_CERT_DIR
+              value: /run/empty-ca
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 3000
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 3000
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1001
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: cluster-ca-bundle
+              mountPath: /etc/ssl/certs/ca-certificates.crt
+              subPath: ca-certificates.crt
+              readOnly: true
+            - name: empty-ca-dir
+              mountPath: /run/empty-ca
+      volumes:
+        - name: cluster-ca-bundle
+          configMap:
+            name: cluster-ca-bundle
+        - name: empty-ca-dir
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gamesgalaxy
+  namespace: webapps
+  labels:
+    app: gamesgalaxy
+spec:
+  type: ClusterIP
+  selector:
+    app: gamesgalaxy
+  ports:
+    - name: http
+      port: 80
+      targetPort: 3000

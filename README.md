@@ -19,7 +19,7 @@ Manifests for the **dmz-k3s-1** home cluster: single node, k3s, exposed to the i
 | Paca                   | `paca`                   | `paca.r2z2.cc`               | Yes (rendered Helm chart) |
 | Reza Rocks blog        | `rdr-blog`               | `reza.rocks`                 | No             |
 | Successor Group Events | `successor-group-events` | `successorgroupevents.com`   | No             |
-| GamesGalaxy            | `webapps`                | `gamesgalaxy.cc`             | No             |
+| GamesGalaxy            | `webapps`                | `gamesgalaxy.cc`             | Yes            |
 | Home Assistant         | `home-assistant`         | LAN-only `ha.home.arpa`    | Yes            |
 
 Immich and Home Assistant also have LAN-only HTTP hosts (`immich.home.arpa`,
