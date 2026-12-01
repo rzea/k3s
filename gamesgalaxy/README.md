@@ -50,8 +50,10 @@ sh ../security/refresh-ca-bundles.sh
   then apply as above. Do **not** deploy by pushing `:latest` alone: the
   deployment uses `imagePullPolicy: IfNotPresent`, so a restart would reuse
   the node's cached image.
-- The `gamesgalaxy-headers` Middleware exists but is deliberately **not**
-  wired into the IngressRoute (captured as live state); wire it in as a
-  deliberate change if the security headers are wanted.
+- The `gamesgalaxy-headers` Middleware is wired into the IngressRoute (security
+  headers: `nosniff`, `X-Frame-Options: DENY`, referrer policy, spoofed
+  forwarded-header stripping). Note `DENY` blocks embedding the site in
+  iframes elsewhere; revisit with CSP `frame-ancestors` if that's ever
+  needed.
 - Direct curl to the Origin is rejected by AOP by design; verify through the
   Edge only (e.g. `curl https://gamesgalaxy.cc/health`).
