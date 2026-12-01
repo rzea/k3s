@@ -107,6 +107,28 @@ helm pull oci://ghcr.io/paca-ai/charts/paca --version $version --destination /tm
 scp -r paca upsi-local:~/k3s/ && ssh upsi-local kubectl apply -k ~/k3s/paca
 ```
 
+### Pre-pull the sandbox image
+
+The agent-runner spawns one sandbox pod per active conversation, running
+`ghcr.io/paca-ai/paca-agent-server-goose:<version>` (pulled at runtime, not
+part of the rendered chart). That pod must start within a hardcoded 60s
+timeout — a cold registry pull over a home connection can blow it, failing
+the conversation with
+`no pod matching selector "job-name=paca-sbx-..." got an IP after 1m0s`
+(observed 2026-10-19 after the node migration: the image was never pulled,
+so the first agent action timed out).
+
+Pre-pull it onto the node whenever the version bumps — before or right
+after `kubectl apply -k`:
+
+```sh
+ssh upsi-local sudo k3s ctr images pull ghcr.io/paca-ai/paca-agent-server-goose:$version
+```
+
+(`k3s ctr` needs root, hence the sudo; the image lands in the node's
+containerd cache, where the sandbox pod's default `IfNotPresent` pull policy
+finds it instantly.)
+
 `render-postprocess.sh` fixes a bundled NFS-provisioner subchart bug: its
 namespaced resources omit `metadata.namespace` (helm install would default
 them to the release namespace; our helm-template + kustomize path does not,

@@ -32,6 +32,17 @@ satisfied trivially).
 - Deployment strategy: `Recreate` — never two pods writing the SQLite DB
 - TZ: `Etc/UTC` (node timezone; set `homeassistant: time_zone` in the UI to match)
 - Service: `home-assistant:8123`
+- **HACS is on the PVC, not in git.** It (and anything installed through it,
+  e.g. LocalTuya, Tuya Local and FoxESS) lives in
+  `/config/custom_components/` — installed manually via the official script and
+  lost on a fresh PVC stand-up. To reinstall after a clean rebuild:
+
+```sh
+ssh upsi-local 'kubectl -n home-assistant exec deploy/home-assistant -- \
+  bash -c "wget -q -O - https://get.hacs.xyz | bash -"'
+```
+
+Then restart the deployment and re-run the HACS GitHub authorization in the UI.
 
 ## Apply
 
