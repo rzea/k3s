@@ -85,6 +85,9 @@ The namespace named after the App, holding everything it owns — including name
 **local-path**:
 The base storage class: local disk on the one node. Not replicated; backed up only where a Job explicitly says so. A second, cluster-scoped `nfs` class (ReadWriteMany) exists alongside it, created by the Paca chart for the `paca-plugins` volume only: an in-cluster NFS-Ganesha provisioner pod serves it from a local-path volume, and kubelet needs `nfs-common` on the node to mount it.
 
+**SMB external library**:
+Immich's photo archive on TrueNAS, mounted by the `smb.csi.k8s.io` driver from the static PV `immich-photos-8tb` (8 Ti, RWX) into `immich-server` at `/mnt/photos-8tb`. Not a StorageClass — one static PV bound to one PVC, with the SMB credentials in an imperative Secret. The node reaches the NAS over a router firewall rule (TCP 445) managed outside this repository.
+
 **CNPG**:
 The CloudNativePG operator, owner of Postgres clusters. Each App gets its own CNPG cluster; apps never share one.
 _Avoid_: shared database
