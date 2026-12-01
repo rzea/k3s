@@ -1,0 +1,32 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rdr-blog
+  namespace: rdr-blog
+spec:
+  template:
+    spec:
+      containers:
+        - name: rdr-blog
+          image: ghcr.io/rzea/rdr-blog@sha256:c2c820f56bf27a7dcc3460e5300094ca97563581f7d86a5f0bcc69685aa3c423
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: NODE_OPTIONS
+              value: --use-openssl-ca
+            - name: SSL_CERT_FILE
+              value: /etc/ssl/certs/ca-certificates.crt
+            - name: SSL_CERT_DIR
+              value: /run/empty-ca
+          volumeMounts:
+            - name: cluster-ca-bundle
+              mountPath: /etc/ssl/certs/ca-certificates.crt
+              subPath: ca-certificates.crt
+              readOnly: true
+            - name: empty-ca-dir
+              mountPath: /run/empty-ca
+      volumes:
+        - name: cluster-ca-bundle
+          configMap:
+            name: cluster-ca-bundle
+        - name: empty-ca-dir
+          emptyDir: {}

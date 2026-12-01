@@ -119,6 +119,10 @@ spec:
           env:
             - name: TZ
               value: Etc/UTC
+            - name: SSL_CERT_FILE
+              value: /etc/ssl/certs/ca-certificates.crt
+            - name: SSL_CERT_DIR
+              value: /run/empty-ca
           ports:
             - name: http
               containerPort: 8123
@@ -151,6 +155,12 @@ spec:
           volumeMounts:
             - name: config
               mountPath: /config
+            - name: cluster-ca-bundle
+              mountPath: /etc/ssl/certs/ca-certificates.crt
+              subPath: ca-certificates.crt
+              readOnly: true
+            - name: empty-ca-dir
+              mountPath: /run/empty-ca
       volumes:
         - name: seed
           configMap:
@@ -158,6 +168,11 @@ spec:
         - name: config
           persistentVolumeClaim:
             claimName: home-assistant-config
+        - name: cluster-ca-bundle
+          configMap:
+            name: cluster-ca-bundle
+        - name: empty-ca-dir
+          emptyDir: {}
 ---
 apiVersion: v1
 kind: Service

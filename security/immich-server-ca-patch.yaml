@@ -1,0 +1,30 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: immich-server
+  namespace: immich
+spec:
+  template:
+    spec:
+      containers:
+        - name: main
+          env:
+            - name: NODE_OPTIONS
+              value: --use-openssl-ca
+            - name: SSL_CERT_FILE
+              value: /etc/ssl/certs/ca-certificates.crt
+            - name: SSL_CERT_DIR
+              value: /run/empty-ca
+          volumeMounts:
+            - name: cluster-ca-bundle
+              mountPath: /etc/ssl/certs/ca-certificates.crt
+              subPath: ca-certificates.crt
+              readOnly: true
+            - name: empty-ca-dir
+              mountPath: /run/empty-ca
+      volumes:
+        - name: cluster-ca-bundle
+          configMap:
+            name: cluster-ca-bundle
+        - name: empty-ca-dir
+          emptyDir: {}

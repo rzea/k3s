@@ -47,6 +47,13 @@ spec:
           envFrom:
             - secretRef:
                 name: docmost-secrets
+          env:
+            - name: NODE_OPTIONS
+              value: --use-openssl-ca
+            - name: SSL_CERT_FILE
+              value: /etc/ssl/certs/ca-certificates.crt
+            - name: SSL_CERT_DIR
+              value: /run/empty-ca
           readinessProbe:
             httpGet:
               path: /api/health
@@ -71,10 +78,21 @@ spec:
           volumeMounts:
             - name: storage
               mountPath: /app/data/storage
+            - name: cluster-ca-bundle
+              mountPath: /etc/ssl/certs/ca-certificates.crt
+              subPath: ca-certificates.crt
+              readOnly: true
+            - name: empty-ca-dir
+              mountPath: /run/empty-ca
       volumes:
         - name: storage
           persistentVolumeClaim:
             claimName: docmost-storage
+        - name: cluster-ca-bundle
+          configMap:
+            name: cluster-ca-bundle
+        - name: empty-ca-dir
+          emptyDir: {}
 ---
 apiVersion: v1
 kind: Service

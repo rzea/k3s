@@ -9,6 +9,16 @@ Manifests for the **dmz-k3s-1** home cluster: single node, k3s, exposed to the i
   ssh upsi-local kubectl apply -k ~/k3s/docmost
   ```
 
+- **Outbound TLS trust**: the eMudhra CA compromise workaround and refresh
+  procedure are documented in [security/README.md](./security/README.md). Run
+  its script after host CA bundle updates or after upgrading the imperative
+  Immich and custom app deployments.
+
+- **Node hardening workaround**: AppArmor's unprivileged-unconfined restriction
+  is temporarily disabled cluster-wide because k3s `v1.33.6+k3s1` ships without
+  containerd's fix (PR #14487); the revert procedure is in
+  [security/README.md](./security/README.md).
+
 - **Secrets** are never in this repo — they are created imperatively before applying ([ADR-0001](./docs/adr/0001-secrets-are-imperative.md)). Each app's README holds its secret recipe.
 - **Decisions** live in [docs/adr/](./docs/adr/).
 

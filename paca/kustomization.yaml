@@ -59,6 +59,71 @@ patches:
     target:
       kind: Deployment
       name: paca-agent-runner
+  # The host has the eMudhra CA distrust update. These Go clients use the
+  # container's system roots, so give them that bundle and disable the image's
+  # older hashed CA directory as a fallback.
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: paca-agent-runner
+      spec:
+        template:
+          spec:
+            containers:
+              - name: agent-runner
+                env:
+                  - name: SSL_CERT_FILE
+                    value: /etc/ssl/certs/ca-certificates.crt
+                  - name: SSL_CERT_DIR
+                    value: /run/empty-ca
+                volumeMounts:
+                  - name: cluster-ca-bundle
+                    mountPath: /etc/ssl/certs/ca-certificates.crt
+                    subPath: ca-certificates.crt
+                    readOnly: true
+                  - name: empty-ca-dir
+                    mountPath: /run/empty-ca
+            volumes:
+              - name: cluster-ca-bundle
+                configMap:
+                  name: cluster-ca-bundle
+              - name: empty-ca-dir
+                emptyDir: {}
+    target:
+      kind: Deployment
+      name: paca-agent-runner
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: paca-api
+      spec:
+        template:
+          spec:
+            containers:
+              - name: api
+                env:
+                  - name: SSL_CERT_FILE
+                    value: /etc/ssl/certs/ca-certificates.crt
+                  - name: SSL_CERT_DIR
+                    value: /run/empty-ca
+                volumeMounts:
+                  - name: cluster-ca-bundle
+                    mountPath: /etc/ssl/certs/ca-certificates.crt
+                    subPath: ca-certificates.crt
+                    readOnly: true
+                  - name: empty-ca-dir
+                    mountPath: /run/empty-ca
+            volumes:
+              - name: cluster-ca-bundle
+                configMap:
+                  name: cluster-ca-bundle
+              - name: empty-ca-dir
+                emptyDir: {}
+    target:
+      kind: Deployment
+      name: paca-api
   # NOTE: the bundled NFS provisioner subchart's missing metadata.namespace is
   # fixed in the render itself (render-postprocess.sh), not here — kustomize
   # cannot patch namespace, and its namespace transformer would also move the
