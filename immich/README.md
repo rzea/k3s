@@ -9,7 +9,9 @@ Secrets and certificate material are intentionally not stored in this repository
 - Server and machine-learning images: `v3.4.2`
 - Server service: `immich-server:2283`
 - PostgreSQL: CloudNativePG cluster `immich-postgres`, one instance, 10 GiB `local-path` PVC
-- Redis: `immich-redis-master`, one instance, 1 GiB `local-path` PVC
+- Redis: `immich-redis-master`, one instance, 1 GiB `local-path` PVC. Current
+  image is `bitnamilegacy/redis:latest` pinned by digest to Redis 8.0.3; see
+  [Redis image and recovery state](#redis-image-and-recovery-state).
 - Library: `immich-library`, 30 GiB `local-path` PVC
 - External library: SMB share `//192.168.11.225/photos-8tb` via the
   `smb.csi.k8s.io` driver — static PV `immich-photos-8tb` (8 Ti, RWX, Retain),
@@ -134,21 +136,50 @@ REDIS_HOSTNAME=immich-redis-master
 IMMICH_MACHINE_LEARNING_URL=http://immich-machine-learning:3003
 ```
 
-Redis ingress is restricted by the live `NetworkPolicy/immich-redis` to pods
-with labels `app.kubernetes.io/instance=immich` and
-`app.kubernetes.io/name=server` on TCP 6379. The policy is created by the
-Helm-managed Redis release, but this restriction is an imperative change and
-must be reapplied after a Redis Helm upgrade that resets the policy. Run on the
-cluster host:
+Redis ingress is restricted to the Immich server on TCP 6379. The live
+Helm values set `networkPolicy.allowExternal=false` and add a
+`networkPolicy.extraIngress` rule selecting pods with
+`app.kubernetes.io/instance=immich` and `app.kubernetes.io/name=server`.
+Kubernetes interprets this pod selector within the `immich` namespace. The
+chart also permits explicitly labelled Redis client pods and Redis's own pods;
+Redis egress remains unrestricted. Preserve these values on Redis Helm
+upgrades so the policy is not broadened or overwritten.
+
+## Redis image and recovery state
+
+The Redis chart release is `redis-25.2.0` (app version `8.6.0`), but its
+original image value was the mutable `bitnami/redis:latest`. That tag resolved
+to Redis 8.10.2, which repeatedly crashed with signal 11 during an `HSET`
+called from a Lua script. Immich consequently lost its ready Redis backend and
+Traefik returned HTTP 503 `no available server`.
+
+Emergency recovery on 2026-12-09:
+
+- Redis now uses `registry-1.docker.io/bitnamilegacy/redis` pinned by digest
+  `sha256:5927ff3702df7106bbb7dcc0f8e3d053d979253c3aecce53f07f40db990f823b`
+  (Redis 8.0.3). The chart needs
+  `global.security.allowInsecureImages=true` for this substituted image.
+- Redis 8.0.3 could not load the existing AOF because it contained RDB format
+  version 15. Before starting Redis with a fresh AOF, the old data directory
+  was preserved on the PVC as `/data/appendonlydir.pre-reset-20261209`.
+  A tar backup was also made at
+  `/tmp/immich-redis-data-20261209.tgz` on the operator workstation.
+- Redis cache and queue state was not restored. Immich's photo library and
+  PostgreSQL data were not changed. Do not move the preserved AOF directory
+  back while running Redis 8.0.3; its compatibility with this Redis release
+  has not been established.
+
+The `bitnamilegacy` image is a temporary, unsupported fallback. Keep the digest
+pinned; do not remove the digest or revert to the mutable `bitnami/redis:latest`.
+Before rebuilding or changing the Redis chart, choose a maintained, tested
+image compatible with the chart, Redis modules (RediSearch and ReJSON), and
+existing persisted data. Export the
+live Helm values and preserve the NetworkPolicy settings above. The emergency
+Helm values are visible with:
 
 ```sh
-kubectl -n immich patch networkpolicy immich-redis --type=merge \
-  -p '{"spec":{"ingress":[{"from":[{"podSelector":{"matchLabels":{"app.kubernetes.io/instance":"immich","app.kubernetes.io/name":"server"}}}],"ports":[{"protocol":"TCP","port":6379}]}]}}'
+helm -n immich get values immich-redis --all
 ```
-
-Kubernetes interprets this pod selector within the `immich` namespace. Redis
-egress remains unrestricted. Confirm Immich can still use Redis after applying
-the change.
 
 ## TLS and Cloudflare AOP
 
