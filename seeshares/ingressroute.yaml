@@ -1,0 +1,29 @@
+apiVersion: traefik.io/v1alpha1
+kind: TLSOption
+metadata:
+  name: cloudflare-aop
+  namespace: seeshares
+  labels: {app.kubernetes.io/part-of: seeshares}
+spec:
+  clientAuth:
+    clientAuthType: RequireAndVerifyClientCert
+    secretNames: [cloudflare-aop-ca]
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: seeshares
+  namespace: seeshares
+  labels: {app.kubernetes.io/part-of: seeshares}
+spec:
+  entryPoints: [websecure]
+  routes:
+    - kind: Rule
+      match: Host(`seeshares.r2z2.cc`)
+      services:
+        - {name: seeshares, port: 80}
+  tls:
+    secretName: seeshares-tls
+    options:
+      name: cloudflare-aop
+      namespace: seeshares

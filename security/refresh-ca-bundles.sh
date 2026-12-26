@@ -12,12 +12,21 @@ if ! dpkg --compare-versions "$ca_version" ge 20260816ubuntu0.26.04.1; then
   exit 1
 fi
 
-for namespace in home-assistant paca docmost immich rdr-blog successor-group-events webapps; do
+apply_bundle() {
   kubectl create configmap cluster-ca-bundle \
-    --namespace "$namespace" \
+    --namespace "$1" \
     --from-file=ca-certificates.crt="$bundle" \
     --dry-run=client -o yaml | kubectl apply -f -
+}
+
+for namespace in home-assistant paca docmost immich rdr-blog successor-group-events webapps; do
+  apply_bundle "$namespace"
 done
+
+if [ -n "$(kubectl -n d365 get deployment d365 --ignore-not-found -o name)" ]; then
+  apply_bundle d365
+  kubectl -n d365 rollout restart deployment/d365
+fi
 
 kubectl patch deployment immich-server --namespace immich \
   --type=strategic --patch-file="$HOME/k3s/security/immich-server-ca-patch.yaml"

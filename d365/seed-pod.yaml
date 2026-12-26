@@ -1,0 +1,56 @@
+# Temporary loader; not included in the kustomization. Delete it after each import.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: d365-seed
+  namespace: d365
+  labels: {app.kubernetes.io/name: d365-seed, app.kubernetes.io/part-of: d365}
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    fsGroup: 10001
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+    - name: seed
+      image: busybox:1.37.0
+      command: [sh, -ec]
+      args:
+        - |
+          umask 077
+          nc -l -s :: -p 18081 >/data/.crm.db.upload.gz
+          touch /tmp/upload-complete
+          exec sleep 7200
+      readinessProbe:
+        exec:
+          command: [sh, -ec, "netstat -ln | grep -q ':::18081 .*LISTEN'"]
+        periodSeconds: 2
+      volumeMounts:
+        - {name: tmp, mountPath: /tmp}
+        - {name: data, mountPath: /data}
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: [ALL]}
+      resources:
+        requests: {cpu: 50m, memory: 32Mi}
+        limits: {cpu: "1", memory: 96Mi}
+  volumes:
+    - name: tmp
+      emptyDir: {medium: Memory, sizeLimit: 1Mi}
+    - name: data
+      persistentVolumeClaim: {claimName: d365-data}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: d365-seed-node-only
+  namespace: d365
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: d365-seed}
+  policyTypes: [Ingress]
+  ingress: []

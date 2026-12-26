@@ -1,6 +1,6 @@
 # dmz-k3s (home cluster)
 
-One-node k3s cluster (`dmz-k3s-1`) on the home server. Public app requests enter through Cloudflare. Immich also has a LAN-only route for local access.
+One-node k3s cluster (`dmz-k3s-1`) on the home server. Public app requests enter through Cloudflare Tunnel. The `cloudflared` connector maintains outbound connections to Cloudflare and routes each public Host directly to its App's ClusterIP Service. Immich and Home Assistant also have LAN-only routes through Traefik.
 
 ## Live network layout
 
@@ -23,19 +23,28 @@ Traefik is the only Kubernetes `LoadBalancer` service. MetalLB advertises the
 IPv6 address `2401:d002:708:7301::100` from its `public-ipv6-pool` using an
 L2Advertisement. The pool currently covers `2401:d002:708:7301::100` through
 `::1ff` — the LB is IPv6-only by decision; there is no IPv4 LB pool. Traefik
-exposes TCP 80 and 443 and uses `externalTrafficPolicy: Local`
-to preserve client addresses. Kubernetes also allocates NodePorts 32255 and
-32005 for those service ports (re-allocated at the rebuild; was 31044/32713);
-reachability of those ports depends on the host
-and upstream firewall.
+exposes TCP 80 and 443 and uses `externalTrafficPolicy: Local` to preserve
+client addresses. Kubernetes also allocates NodePorts 32255 and 32005 for those
+service ports; reachability depends on the host and upstream firewall. The LB
+is retained for LAN-only routes; public Hosts use the tunnel, not this address.
 
-All public HTTPS routes use Traefik's `websecure` entry point and Cloudflare
-Authenticated Origin Pulls. The live public Hosts are `d.r2z2.cc`,
-`immich.r2z2.cc`, `reza.rocks`, `successorgroupevents.com`, and
-`gamesgalaxy.cc`. Immich additionally has an HTTP-only `immich.home.arpa` route
-on `web`, restricted to the local IPv6 prefixes below; Home Assistant has the
-HTTP-only `ha.home.arpa` route on `web` (see `home-assistant/`). DNS records
-and firewall rules are managed outside this repository.
+A remotely managed Cloudflare Tunnel runs as two `cloudflared` replicas in the
+`cloudflare-tunnel` namespace. Each public DNS record is a proxied CNAME to
+`7d2714ec-0ee7-4b09-bd8d-a9918f6769c4.cfargotunnel.com`. Cloudflare's Tunnel
+routes forward requests directly to App ClusterIP Services over HTTP inside
+the cluster; they bypass Traefik and its AOP TLSOptions. The public Hosts are
+`d.r2z2.cc`, `d365.r2z2.cc`, `immich.r2z2.cc`, `paca.r2z2.cc`, `seeshares.r2z2.cc`,
+`reza.rocks`, `successorgroupevents.com`, and `gamesgalaxy.cc`. The tunnel token
+is an imperative Kubernetes Secret and is never committed.
+
+Traefik's `websecure` routes and Cloudflare Authenticated Origin Pulls remain
+configured for direct Origin access, but are not the public DNS path. The
+UniFi `IPv6 Cloudflare` allow policy for direct Cloudflare-to-DMZ web traffic
+is currently disabled; tunnel traffic is outbound from `cloudflared` and does
+not require it. Immich also has an HTTP-only `immich.home.arpa` route on `web`,
+restricted to the local IPv6 prefixes below; Home Assistant has the HTTP-only
+`ha.home.arpa` route on `web` (see `home-assistant/`). DNS and UniFi firewall
+configuration are managed outside this repository.
 
 The cluster has no general NetworkPolicy default-deny. The Immich Redis policy
 restricts Redis ingress to the Immich server pods; other pod traffic is not
@@ -46,15 +55,15 @@ segmented by repository-managed network policies.
 ### Routing
 
 **Edge**:
-Cloudflare's reverse proxy — the only public entry point to the cluster.
+Cloudflare's reverse proxy — the public entry point for public Hosts. Edge requests reach Apps through the Cloudflare Tunnel connector.
 _Avoid_: CDN, front door
 
 **Origin**:
-The cluster itself, as seen from the Edge. Edge→Origin traffic rides HTTPS to the LB address.
+The cluster-side destination for an Edge request. For public Hosts, Cloudflare Tunnel forwards to an App ClusterIP Service; it does not use the Traefik LB address. Direct Origin routes also remain configured in Traefik.
 _Avoid_: backend, upstream
 
 **LB address**:
-The single public IPv6 address every public Host resolves to (proxied AAAA records). Currently `2401:d002:708:7301::100`.
+The public IPv6 address advertised by Traefik's LoadBalancer Service, currently `2401:d002:708:7301::100`. Public Host DNS now points to the Cloudflare Tunnel instead; Traefik retains the LB for LAN-only routes.
 _Avoid_: node IP
 
 **Host**:
@@ -68,7 +77,7 @@ A Cloudflare-managed zone served from the cluster (`reza.rocks`, `gamesgalaxy.cc
 A Cloudflare-signed server cert for a Domain, installed in the cluster as the Origin's TLS cert. Public CAs are deliberately not used; only the Edge needs to trust it.
 
 **AOP**:
-Authenticated Origin Pulls — the Origin requires every TLS client to present a Cloudflare-signed client certificate. Only the Edge can reach apps; direct-to-origin access is rejected by design.
+Authenticated Origin Pulls — Traefik's direct `websecure` routes require a Cloudflare-signed client certificate. Public Tunnel traffic bypasses these Traefik routes; the tunnel connector authenticates to Cloudflare with its token. The UniFi Cloudflare-to-DMZ web allow policy is currently disabled.
 _Avoid_: mTLS (too vague), client-cert auth
 
 ### Ownership
@@ -79,6 +88,9 @@ _Avoid_: service, workload, deployment
 
 **App namespace**:
 The namespace named after the App, holding everything it owns — including namespace-local TLS secrets and its own AOP TLSOption copy.
+
+**Cloudflare Tunnel connector**:
+The `cloudflared` Deployment in `cloudflare-tunnel`, which keeps outbound connections to Cloudflare and forwards configured public Hosts to App ClusterIP Services. Its token is stored in an imperative Secret.
 
 ### Data
 

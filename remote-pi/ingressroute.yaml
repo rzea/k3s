@@ -1,0 +1,18 @@
+# Private HTTP/WebSocket endpoint. UniFi limits access to this NodePort from
+# the VPN network and the Pi host's network; do not add this to Cloudflare.
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: remote-pi-relay
+  namespace: remote-pi
+  labels:
+    app.kubernetes.io/part-of: remote-pi
+spec:
+  entryPoints:
+    - web
+  routes:
+    - kind: Rule
+      match: Host(`remote-pi.home.arpa`)
+      services:
+        - name: remote-pi-relay
+          port: 3000

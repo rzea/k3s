@@ -1,0 +1,46 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: seeshares-redis-data
+  namespace: seeshares
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: seeshares-redis
+  namespace: seeshares
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: seeshares-redis}
+  template:
+    metadata:
+      labels: {app: seeshares-redis}
+    spec:
+      containers:
+        - name: redis
+          image: redis:8-alpine
+          args: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+          ports: [{name: redis, containerPort: 6379}]
+          volumeMounts: [{name: data, mountPath: /data}]
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 250m, memory: 256Mi}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: seeshares-redis-data}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: seeshares-redis
+  namespace: seeshares
+spec:
+  selector: {app: seeshares-redis}
+  ports: [{name: redis, port: 6379, targetPort: redis}]

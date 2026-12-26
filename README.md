@@ -20,6 +20,7 @@ Manifests for the **dmz-k3s-1** home cluster: single node, k3s, exposed to the i
   [security/README.md](./security/README.md).
 
 - **Secrets** are never in this repo — they are created imperatively before applying ([ADR-0001](./docs/adr/0001-secrets-are-imperative.md)). Each app's README holds its secret recipe.
+- **Public app traffic** uses the remotely managed Cloudflare Tunnel connector in `cluster-networking/cloudflare-tunnel/`; public DNS CNAMEs point to the tunnel, which routes to app ClusterIP Services. Traefik remains the LoadBalancer for LAN-only routes. See [CONTEXT.md](./CONTEXT.md) and [cluster-networking/README.md](./cluster-networking/README.md).
 - **Decisions** live in [docs/adr/](./docs/adr/).
 
 | App                    | Namespace                | Public Host(s)              | Repo manifests |
@@ -30,6 +31,8 @@ Manifests for the **dmz-k3s-1** home cluster: single node, k3s, exposed to the i
 | Reza Rocks blog        | `rdr-blog`               | `reza.rocks`                 | No             |
 | Successor Group Events | `successor-group-events` | `successorgroupevents.com`   | No             |
 | GamesGalaxy            | `webapps`                | `gamesgalaxy.cc`             | Yes            |
+| Seeshares              | `seeshares`              | `seeshares.r2z2.cc`          | Yes            |
+| Dynamics 365 Sales Archive | `d365`              | `d365.r2z2.cc`               | [Yes](./d365/) |
 | Home Assistant         | `home-assistant`         | LAN-only `ha.home.arpa`    | Yes            |
 
 Immich and Home Assistant also have LAN-only HTTP hosts (`immich.home.arpa`,

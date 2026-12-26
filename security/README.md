@@ -28,7 +28,8 @@ The Immich chart patches and the `rdr-blog` / `successor-group-events`
 patches are imperative because their workload manifests are not stored in
 this repository. GamesGalaxy's mounts live directly in its repo-managed
 manifest ([`../gamesgalaxy/gamesgalaxy.yaml`](../gamesgalaxy/gamesgalaxy.yaml)),
-so it needs no patch. Reapply the script after chart or custom app upgrades.
+so it needs no patch. The Sales Archive likewise mounts the bundle in its
+[repo-managed manifest](../d365/app.yaml). Reapply the script after chart or custom app upgrades.
 When the host CA bundle changes, rerun the script; its
 rollout restarts the affected app deployments so their `subPath` mounts pick up
 the new ConfigMaps. The Reza Rocks blog image is pinned to the digest already

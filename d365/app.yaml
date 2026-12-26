@@ -1,0 +1,78 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: d365
+  namespace: d365
+  labels: {app.kubernetes.io/name: d365, app.kubernetes.io/part-of: d365}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/name: d365}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: d365, app.kubernetes.io/part-of: d365}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: app
+          image: localhost:15050/d365:2026-12-22.2
+          imagePullPolicy: Never
+          ports: [{name: http, containerPort: 8000}]
+          envFrom:
+            - secretRef: {name: d365-entra}
+          env:
+            - {name: ENTRA_REDIRECT_URI, value: "https://d365.r2z2.cc/auth/callback"}
+            - {name: CRM_DB_PATH, value: /data/crm.db}
+            - {name: REQUESTS_CA_BUNDLE, value: /etc/ssl/certs/ca-certificates.crt}
+            - {name: SSL_CERT_FILE, value: /etc/ssl/certs/ca-certificates.crt}
+            - {name: SSL_CERT_DIR, value: /run/empty-ca}
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            tcpSocket: {port: http}
+            initialDelaySeconds: 5
+            periodSeconds: 15
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: "1", memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: data, mountPath: /data, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+            - {name: cluster-ca-bundle, mountPath: /etc/ssl/certs/ca-certificates.crt, subPath: ca-certificates.crt, readOnly: true}
+            - {name: empty-ca-dir, mountPath: /run/empty-ca, readOnly: true}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: d365-data, readOnly: true}
+        - name: tmp
+          emptyDir: {sizeLimit: 64Mi}
+        - name: cluster-ca-bundle
+          configMap: {name: cluster-ca-bundle}
+        - name: empty-ca-dir
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: d365
+  namespace: d365
+  labels: {app.kubernetes.io/part-of: d365}
+spec:
+  type: ClusterIP
+  ipFamilyPolicy: SingleStack
+  ipFamilies: [IPv6]
+  selector: {app.kubernetes.io/name: d365}
+  ports: [{name: http, port: 80, targetPort: http}]
